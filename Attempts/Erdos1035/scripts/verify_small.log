@@ -1,0 +1,17 @@
+n=3: K_8-(C_3+C_5) degrees [5, 5, 5, 5, 5, 5, 5, 5] contains Q_3: False
+n=3: K_8 contains Q_3: True
+n=3: K_8 - perfect matching contains Q_3: True
+n=4: s, min|N[A]|, largest t with K_{s,t} avoidable (= 16 - min|N[A]|)
+   s=1  min|N[A]|=5  t_max=11
+   s=2  min|N[A]|=8  t_max=8
+   s=3  min|N[A]|=10  t_max=6
+   s=4  min|N[A]|=11  t_max=5
+   s=5  min|N[A]|=11  t_max=5
+   s=6  min|N[A]|=13  t_max=3
+   s=7  min|N[A]|=14  t_max=2
+   s=8  min|N[A]|=14  t_max=2
+n=4: K_{6,6} avoidable: False  (False => tau_4 >= 10)
+n=5: s=8  min|N[A]|=21  t_max=11
+n=5: s=9  min|N[A]|=22  t_max=10
+n=5: s=10  min|N[A]|=22  t_max=10
+elapsed 9.7s

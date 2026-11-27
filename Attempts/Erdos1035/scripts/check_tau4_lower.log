@@ -1,0 +1,2 @@
+complement K_{5,5}: min degree 10, Q_4 found: True  (search nodes 15, 0.0s)
+complement K_{6,6}: min degree 9, Q_4 found: False  (search nodes 123740160, 78.6s)

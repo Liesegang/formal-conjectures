@@ -1,0 +1,12 @@
+n= 3 N=    8  K_{2,3}  Delta=3  min degree of host=4  c <= 1/2 = 0.5000
+n= 4 N=   16  K_{4,6}  Delta=6  min degree of host=9  c <= 7/16 = 0.4375
+n= 5 N=   32  K_{9,11}  Delta=11  min degree of host=20  c <= 3/8 = 0.3750
+n= 6 N=   64  K_{20,23}  Delta=23  min degree of host=40  c <= 3/8 = 0.3750
+n= 7 N=  128  K_{42,45}  Delta=45  min degree of host=82  c <= 23/64 = 0.3594
+n= 8 N=  256  K_{90,94}  Delta=94  min degree of host=161  c <= 95/256 = 0.3711
+n= 9 N=  512  K_{183,187}  Delta=187  min degree of host=324  c <= 47/128 = 0.3672
+n=10 N= 1024  K_{382,387}  Delta=387  min degree of host=636  c <= 97/256 = 0.3789
+n=11 N= 2048  K_{768,773}  Delta=773  min degree of host=1274  c <= 387/1024 = 0.3779
+n=12 N= 4096  K_{1581,1587}  Delta=1587  min degree of host=2508  c <= 397/1024 = 0.3877
+n=13 N= 8192  K_{3167,3173}  Delta=3173  min degree of host=5018  c <= 1587/4096 = 0.3875
+n=14 N=16384  K_{6470,6477}  Delta=6477  min degree of host=9906  c <= 3239/8192 = 0.3954
