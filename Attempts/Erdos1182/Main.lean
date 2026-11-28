@@ -1,7 +1,7 @@
 import FormalConjectures.ErdosProblems.«1182»
 
 /-!
-# Erdős Problem 1182, part (i): the order of magnitude of `f(n)`
+# Erdős Problem 1182: the orders of magnitude of `f(n)` and `F(n)`
 
 Part (i) asks for the order of magnitude of `f(n)`, the largest number of edges of a connected
 graph `G` on `n` vertices with `R(K_3, G) = 2n - 1`. With the definitions of
@@ -18,6 +18,17 @@ an unrefereed preprint of 2026 (Zenodo, DOI 10.5281/zenodo.22697303) claims it, 
 assumes the concentration estimates for the triangle-free process as a hypothesis. Here the upper
 bound is proved from scratch, by following the first `≈ N^{3/2} √(log N)` steps of the
 triangle-free process on `K_N`; all concentration estimates are proved in this file.
+
+Parts (ii) and (iii) of the problem are about `F(n)`, the largest `q` such that every connected
+graph on `n` vertices with at most `q` edges has `R(K_3, G) = 2n - 1`. They are known results.
+The last parts of the file prove them exactly as they are stated in Formal Conjectures:
+
+* `Erdos1182.erdos_1182_ii`: `(fun n ↦ (F n : ℝ)) =Θ[atTop] erdos_1182.parts.ii.answer`, that is
+  `F(n) = Θ(n)`. The lower bound `n - 1 ≤ F n` is Chvátal's theorem for `K_3`. The upper bound
+  `F n ≤ 513 n` for `n ≥ 82` uses a sparse graph in which any two disjoint sets of `n / 16`
+  vertices are joined; the blow-up of the 5-cycle blocks it. This is the idea of Brandt's bound
+  `F(n) ≤ 84 n`, with a weaker constant;
+* `Erdos1182.erdos_1182_iii`: `¬ Tendsto (fun n ↦ (F n : ℝ) / n) atTop atTop`.
 
 Other results of the file, with the same definitions:
 
@@ -41,8 +52,9 @@ Mechanical checks: in `SummaryPart`, three `example`s check that `ramsey_ge`, `f
 `f_upper_befrs` have exactly the types of the Formal Conjectures statements; after `FinalPart`, an
 `example` checks that `erdos_1182_i` is exactly the statement `erdos_1182.parts.i` of Formal
 Conjectures with its placeholder answer replaced by `fun n ↦ (n : ℝ) ^ (3 / 2 : ℝ) * √(log n)`;
-at the end, `#print axioms` lists the axioms of the main theorems (`propext`, `Classical.choice`,
-`Quot.sound` only).
+in `PartIIPart`, four `example`s check that `erdos_1182_ii`, `erdos_1182_iii`, `F_ge_pred` and
+`chvatal` have exactly the types of the Formal Conjectures statements; at the end, `#print axioms`
+lists the axioms of the main theorems (`propext`, `Classical.choice`, `Quot.sound` only).
 See `NOTES.md` in this folder for sources and an outline of the proof.
 
 The file is self-contained: it imports only the Formal Conjectures module (and through it Mathlib).
@@ -65,7 +77,10 @@ The parts (sections) are:
 13. `NumDefsPart`, `NumGlobalProofPart`, `NumEdgeProofPart`: parameters and all numerical facts;
 14. `ReductionPart`: reduction of the upper bound for `f` to the blocker statement (degree
     splitting);
-15. `AssemblePart`, `BlockerPart`, `FinalPart`: the union bound and the final theorem.
+15. `AssemblePart`, `BlockerPart`, `FinalPart`: the union bound and the final theorem;
+16. `TreeEmbedPart`, `ExpanderPart`, `C5Part`, `PartIIPart`: parts (ii) and (iii): greedy
+    embedding of trees, sparse expanding graphs by counting, the blow-up of the 5-cycle, and the
+    bounds for `F`.
 -/
 
 section BasicPart
@@ -9763,6 +9778,663 @@ elab "erdos_1182_i_statement_with% " g:term : term => do
 example : erdos_1182_i_statement_with%
     (fun n : ℕ => (n : ℝ) ^ (3 / 2 : ℝ) * Real.sqrt (Real.log n)) := Erdos1182.erdos_1182_i
 
+section TreeEmbedPart
+
+/-
+# Greedy embedding of a tree
+
+A connected graph on `n` vertices with at most `n - 1` edges (a tree) embeds into every graph in
+which each vertex has a neighbour outside any set of fewer than `n` vertices containing it.
+-/
+
+namespace Erdos1182
+
+namespace TreeEmbedAux
+
+universe u v
+
+/-- A tree on `k ≤ n` vertices embeds into every graph `B` on a nonempty type in which each vertex
+`w` has a `B`-neighbour outside every set `S ∋ w` with fewer than `n` elements. The proof is by
+induction on `k`: remove a leaf, embed the rest, and send the leaf to a new neighbour of the image
+of its only neighbour. -/
+theorem exists_embedding_of_isTree {W : Type v} (B : SimpleGraph W) (hW : Nonempty W) (n : ℕ)
+    (hB : ∀ (w : W) (S : Finset W), w ∈ S → S.card < n → ∃ w', w' ∉ S ∧ B.Adj w w') (k : ℕ) :
+    k ≤ n → ∀ (V : Type u) [Fintype V] (G : SimpleGraph V), G.IsTree → Fintype.card V = k →
+      ∃ φ : V → W, Function.Injective φ ∧ ∀ a b, G.Adj a b → B.Adj (φ a) (φ b) := by
+  classical
+  induction k with
+  | zero =>
+    intro _ V _ G hG hk
+    have := hG.connected.nonempty
+    exact absurd hk Fintype.card_ne_zero
+  | succ k ih =>
+    intro hkn V _ G hG hk
+    rcases subsingleton_or_nontrivial V with hsub | hnt
+    · obtain ⟨w₀⟩ := hW
+      exact ⟨fun _ => w₀, fun a b _ => Subsingleton.elim a b,
+        fun a b hab => absurd (Subsingleton.elim a b) hab.ne⟩
+    · obtain ⟨v, hv⟩ := hG.exists_vert_degree_one_of_nontrivial
+      obtain ⟨p, hvp, hp⟩ := SimpleGraph.degree_eq_one_iff_existsUnique_adj.mp hv
+      have hT : (G.induce ({v}ᶜ : Set V)).IsTree :=
+        ⟨hG.connected.induce_compl_singleton_of_degree_eq_one hv, hG.isAcyclic.induce _⟩
+      have hcard : Fintype.card ↥({v}ᶜ : Set V) = k := by
+        have h1 : Fintype.card ↥({v}ᶜ : Set V) = (Finset.univ.erase v).card :=
+          Fintype.card_of_subtype (Finset.univ.erase v) (fun x => by simp)
+        have h2 : (Finset.univ.erase v).card = Fintype.card V - 1 := by
+          rw [Finset.card_erase_of_mem (Finset.mem_univ v), Finset.card_univ]
+        omega
+      obtain ⟨φ', hφ'inj, hφ'adj⟩ :=
+        ih (by omega) ↥({v}ᶜ : Set V) (G.induce ({v}ᶜ : Set V)) hT hcard
+      have hmem : ∀ x : V, x ≠ v → x ∈ ({v}ᶜ : Set V) := fun x hx =>
+        Set.mem_compl_singleton_iff.mpr hx
+      have hpv : p ≠ v := (G.ne_of_adj hvp).symm
+      obtain ⟨w', hw'S, hw'adj⟩ := hB (φ' ⟨p, hmem p hpv⟩) (Finset.univ.image φ')
+        (Finset.mem_image_of_mem φ' (Finset.mem_univ _))
+        (by rw [Finset.card_image_of_injective _ hφ'inj, Finset.card_univ, hcard]; omega)
+      have hw' : ∀ x, φ' x ≠ w' := fun x hx =>
+        hw'S (by rw [← hx]; exact Finset.mem_image_of_mem φ' (Finset.mem_univ x))
+      obtain ⟨ψ, hψv, hψne⟩ : ∃ ψ : V → W, ψ v = w' ∧
+          ∀ (x : V) (hx : x ≠ v), ψ x = φ' ⟨x, hmem x hx⟩ :=
+        ⟨fun x => if hx : x = v then w' else φ' ⟨x, hmem x hx⟩, dif_pos rfl,
+          fun x hx => dif_neg hx⟩
+      refine ⟨ψ, fun a b hab => ?_, fun a b hab => ?_⟩
+      · by_cases ha : a = v <;> by_cases hb : b = v
+        · exact ha.trans hb.symm
+        · rw [ha, hψv, hψne b hb] at hab
+          exact absurd hab.symm (hw' _)
+        · rw [hb, hψv, hψne a ha] at hab
+          exact absurd hab (hw' _)
+        · rw [hψne a ha, hψne b hb] at hab
+          exact congrArg Subtype.val (hφ'inj hab)
+      · by_cases ha : a = v <;> by_cases hb : b = v
+        · exact absurd (ha.trans hb.symm) hab.ne
+        · rw [ha] at hab
+          have hbp : (⟨b, hmem b hb⟩ : ↥({v}ᶜ : Set V)) = ⟨p, hmem p hpv⟩ :=
+            Subtype.ext (hp b hab)
+          rw [ha, hψv, hψne b hb, hbp]
+          exact hw'adj.symm
+        · rw [hb] at hab
+          have hap : (⟨a, hmem a ha⟩ : ↥({v}ᶜ : Set V)) = ⟨p, hmem p hpv⟩ :=
+            Subtype.ext (hp a hab.symm)
+          rw [hb, hψv, hψne a ha, hap]
+          exact hw'adj
+        · rw [hψne a ha, hψne b hb]
+          exact hφ'adj ⟨a, hmem a ha⟩ ⟨b, hmem b hb⟩ hab
+
+end TreeEmbedAux
+
+/-- **Greedy embedding of trees.** Let `G` be a connected graph on `V` with at most
+`Fintype.card V - 1` edges, and let `B` be a graph on a nonempty type `W` such that every vertex
+`w` has a `B`-neighbour outside every set `S ∋ w` with fewer than `Fintype.card V` elements.
+Then there is an injective map `V → W` sending edges of `G` to edges of `B`. -/
+theorem exists_embedding_of_connected_of_card_edges {V W : Type*} [Fintype V]
+    (G : SimpleGraph V) (B : SimpleGraph W) (hG : G.Connected)
+    (hE : G.edgeSet.ncard + 1 ≤ Fintype.card V) (hW : Nonempty W)
+    (hB : ∀ (w : W) (S : Finset W), w ∈ S → S.card < Fintype.card V →
+      ∃ w', w' ∉ S ∧ B.Adj w w') :
+    ∃ φ : V → W, Function.Injective φ ∧ ∀ a b, G.Adj a b → B.Adj (φ a) (φ b) := by
+  have hT : G.IsTree := by
+    rw [SimpleGraph.isTree_iff_connected_and_card]
+    refine ⟨hG, le_antisymm ?_ hG.card_vert_le_card_edgeSet_add_one⟩
+    have h1 : Nat.card V = Fintype.card V := Nat.card_eq_fintype_card
+    have h2 : Nat.card G.edgeSet = G.edgeSet.ncard := Nat.card_coe_set_eq _
+    omega
+  exact TreeEmbedAux.exists_embedding_of_isTree B hW (Fintype.card V) hB (Fintype.card V) le_rfl
+    V G hT rfl
+
+end Erdos1182
+
+end TreeEmbedPart
+
+section ExpanderPart
+
+/-
+# Sparse graphs in which any two large disjoint sets are joined
+
+By counting, there is a graph on `n` vertices with at most `512 n` edges in which any two disjoint
+sets of at least `n / 16` vertices are joined by an edge.
+-/
+
+namespace Erdos1182
+
+namespace ExpanderAux
+
+open Finset
+
+/- The graph of a function. -/
+
+/-- The graph of a function `π : Fin n × Fin d → Fin n`: distinct vertices `u`, `v` are adjacent
+when `π (u, j) = v` or `π (v, j) = u` for some `j`. -/
+def graphOf {n d : ℕ} (π : Fin n × Fin d → Fin n) : SimpleGraph (Fin n) where
+  Adj u v := u ≠ v ∧ ∃ j, π (u, j) = v ∨ π (v, j) = u
+  symm := ⟨fun _ _ h => ⟨h.1.symm, h.2.imp fun _ hj => hj.symm⟩⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+theorem graphOf_adj {n d : ℕ} (π : Fin n × Fin d → Fin n) (u v : Fin n) :
+    (graphOf π).Adj u v ↔ u ≠ v ∧ ∃ j, π (u, j) = v ∨ π (v, j) = u := Iff.rfl
+
+/-- The unordered pairs `{u, π (u, j)}`. -/
+def edgeImage {n d : ℕ} (π : Fin n × Fin d → Fin n) : Finset (Sym2 (Fin n)) :=
+  univ.image fun p : Fin n × Fin d => s(p.1, π p)
+
+/-- The graph of `π : Fin n × Fin d → Fin n` has at most `n * d` edges. -/
+theorem ncard_edgeSet_graphOf_le {n d : ℕ} (π : Fin n × Fin d → Fin n) :
+    (graphOf π).edgeSet.ncard ≤ n * d := by
+  have hsub : (graphOf π).edgeSet ⊆ (edgeImage π : Set (Sym2 (Fin n))) := by
+    intro e he
+    induction e with
+    | _ u v =>
+      rw [mem_coe, edgeImage, mem_image]
+      obtain ⟨_, j, hj | hj⟩ :=
+        (graphOf_adj π u v).mp ((SimpleGraph.mem_edgeSet (graphOf π)).mp he)
+      · exact ⟨(u, j), mem_univ _, congrArg (fun w => s(u, w)) hj⟩
+      · exact ⟨(v, j), mem_univ _, (congrArg (fun w => s(v, w)) hj).trans Sym2.eq_swap⟩
+  calc (graphOf π).edgeSet.ncard ≤ (edgeImage π : Set (Sym2 (Fin n))).ncard :=
+        Set.ncard_le_ncard hsub (Finset.finite_toSet _)
+    _ = (edgeImage π).card := Set.ncard_coe_finset _
+    _ ≤ (univ : Finset (Fin n × Fin d)).card := card_image_le
+    _ = n * d := by rw [card_univ, Fintype.card_prod, Fintype.card_fin, Fintype.card_fin]
+
+/- Counting. -/
+
+/-- The union bound, by counting: if the bad sets are too small in total, then some element lies
+in none of them. -/
+theorem exists_forall_notMem {ι α : Type*} [Fintype α] [DecidableEq α] (I : Finset ι)
+    (bad : ι → Finset α) (c : ℕ) (hbad : ∀ i ∈ I, (bad i).card ≤ c)
+    (hlt : I.card * c < Fintype.card α) : ∃ x : α, ∀ i ∈ I, x ∉ bad i := by
+  by_contra hcon
+  have hall : ∀ x : α, ∃ i ∈ I, x ∈ bad i := by
+    intro x
+    by_contra hx
+    exact hcon ⟨x, fun i hi hxi => hx ⟨i, hi, hxi⟩⟩
+  have hsub : (univ : Finset α) ⊆ I.biUnion bad := by
+    intro x _
+    obtain ⟨i, hi, hx⟩ := hall x
+    exact mem_biUnion.mpr ⟨i, hi, hx⟩
+  have hle : Fintype.card α ≤ I.card * c :=
+    calc Fintype.card α = (univ : Finset α).card := card_univ.symm
+      _ ≤ (I.biUnion bad).card := card_le_card hsub
+      _ ≤ ∑ i ∈ I, (bad i).card := card_biUnion_le
+      _ ≤ ∑ _i ∈ I, c := sum_le_sum hbad
+      _ = I.card * c := by rw [sum_const, smul_eq_mul]
+  exact absurd hlt (not_lt.mpr hle)
+
+/-- The functions `π` that send no pair `(u, j)` with `u ∈ A` into `B`. -/
+def badSet {n : ℕ} (d : ℕ) (A B : Finset (Fin n)) : Finset (Fin n × Fin d → Fin n) :=
+  Fintype.piFinset fun p : Fin n × Fin d => if p.1 ∈ A then Bᶜ else univ
+
+theorem mem_badSet {n d : ℕ} {A B : Finset (Fin n)} {π : Fin n × Fin d → Fin n} :
+    π ∈ badSet d A B ↔ ∀ u ∈ A, ∀ j, π (u, j) ∉ B := by
+  rw [badSet, Fintype.mem_piFinset]
+  constructor
+  · intro h u hu j
+    have huj := h (u, j)
+    rw [if_pos hu, mem_compl] at huj
+    exact huj
+  · intro h p
+    split_ifs with hp
+    · exact mem_compl.mpr (h p.1 hp p.2)
+    · exact mem_univ _
+
+/-- The number of bad functions for a pair of `s`-element sets. -/
+theorem card_badSet {n d s : ℕ} (A B : Finset (Fin n)) (hA : A.card = s) (hB : B.card = s) :
+    (badSet d A B).card = (n - s) ^ (s * d) * n ^ ((n - s) * d) := by
+  have h1 : ∀ p : Fin n × Fin d,
+      (if p.1 ∈ A then Bᶜ else (univ : Finset (Fin n))).card = if p.1 ∈ A then n - s else n := by
+    intro p
+    split_ifs
+    · rw [card_compl, hB, Fintype.card_fin]
+    · rw [card_univ, Fintype.card_fin]
+  have h2 : (univ.filter fun p : Fin n × Fin d => p.1 ∈ A) = A ×ˢ (univ : Finset (Fin d)) := by
+    ext p
+    simp
+  have h3 : (univ.filter fun p : Fin n × Fin d => ¬ p.1 ∈ A) = Aᶜ ×ˢ (univ : Finset (Fin d)) := by
+    ext p
+    simp
+  rw [badSet, Fintype.card_piFinset]
+  simp_rw [h1]
+  rw [prod_ite, prod_const, prod_const, h2, h3]
+  simp only [card_product, card_compl, card_univ, Fintype.card_fin, hA]
+
+/-- The pairs of `s`-element subsets of `Fin n`. -/
+def pairs (n s : ℕ) : Finset (Finset (Fin n) × Finset (Fin n)) :=
+  univ.filter fun P => P.1.card = s ∧ P.2.card = s
+
+theorem mem_pairs {n s : ℕ} {P : Finset (Fin n) × Finset (Fin n)} :
+    P ∈ pairs n s ↔ P.1.card = s ∧ P.2.card = s := by
+  rw [pairs, mem_filter]
+  exact and_iff_right (mem_univ _)
+
+theorem card_pairs_le (n s : ℕ) : (pairs n s).card ≤ 4 ^ n :=
+  calc (pairs n s).card ≤ (univ : Finset (Finset (Fin n) × Finset (Fin n))).card :=
+        card_filter_le _ _
+    _ = 2 ^ n * 2 ^ n := by
+        rw [card_univ, Fintype.card_prod, Fintype.card_finset, Fintype.card_fin]
+    _ = (2 * 2) ^ n := (Nat.mul_pow 2 2 n).symm
+    _ = 4 ^ n := by norm_num
+
+/- Arithmetic. -/
+
+theorem four_mul_lt : (4 : ℕ) * 15 ^ 32 < 16 ^ 32 := by norm_num
+
+/-- The inequality behind the union bound. -/
+theorem pow_arith {n s : ℕ} (hn : 1 ≤ n) (hs : n ≤ 16 * s) :
+    4 ^ n * (n - s) ^ (s * 512) < n ^ (s * 512) := by
+  have h1 : 16 * (n - s) ≤ 15 * n := by omega
+  have h2 : 16 ^ (s * 512) * (n - s) ^ (s * 512) ≤ 15 ^ (s * 512) * n ^ (s * 512) :=
+    calc 16 ^ (s * 512) * (n - s) ^ (s * 512) = (16 * (n - s)) ^ (s * 512) :=
+          (Nat.mul_pow 16 (n - s) (s * 512)).symm
+      _ ≤ (15 * n) ^ (s * 512) := Nat.pow_le_pow_left h1 _
+      _ = 15 ^ (s * 512) * n ^ (s * 512) := Nat.mul_pow 15 n (s * 512)
+  have h3 : 4 ^ n * 15 ^ (s * 512) < 16 ^ (s * 512) := by
+    obtain ⟨t, ht⟩ : ∃ t, s * 512 = 32 * n + t := ⟨s * 512 - 32 * n, by omega⟩
+    rw [ht]
+    calc 4 ^ n * 15 ^ (32 * n + t) = (4 * 15 ^ 32) ^ n * 15 ^ t := by
+          rw [Nat.pow_add, Nat.pow_mul, Nat.mul_pow, Nat.mul_assoc]
+      _ < (16 ^ 32) ^ n * 16 ^ t :=
+          Nat.mul_lt_mul_of_lt_of_le (Nat.pow_lt_pow_left four_mul_lt (by omega))
+            (Nat.pow_le_pow_left (by norm_num) t) (pow_pos (by norm_num) t)
+      _ = 16 ^ (32 * n + t) := by rw [Nat.pow_add, Nat.pow_mul]
+  have h4 : 0 < n ^ (s * 512) := pow_pos (by omega) _
+  have h5 : 16 ^ (s * 512) * (4 ^ n * (n - s) ^ (s * 512)) < 16 ^ (s * 512) * n ^ (s * 512) :=
+    calc 16 ^ (s * 512) * (4 ^ n * (n - s) ^ (s * 512))
+        = 4 ^ n * (16 ^ (s * 512) * (n - s) ^ (s * 512)) := Nat.mul_left_comm _ _ _
+      _ ≤ 4 ^ n * (15 ^ (s * 512) * n ^ (s * 512)) := Nat.mul_le_mul_left _ h2
+      _ = 4 ^ n * 15 ^ (s * 512) * n ^ (s * 512) := (Nat.mul_assoc _ _ _).symm
+      _ < 16 ^ (s * 512) * n ^ (s * 512) := Nat.mul_lt_mul_of_pos_right h3 h4
+  exact Nat.lt_of_mul_lt_mul_left h5
+
+/- The good function. -/
+
+/-- There is a function `π` such that, for any two `s`-element sets `A` and `B`, some `π (u, j)`
+with `u ∈ A` lies in `B`. -/
+theorem exists_good {n s : ℕ} (hn : 1 ≤ n) (hs : n ≤ 16 * s) (hsn : s ≤ n) :
+    ∃ π : Fin n × Fin 512 → Fin n, ∀ A B : Finset (Fin n), A.card = s → B.card = s →
+      ∃ u ∈ A, ∃ j, π (u, j) ∈ B := by
+  have hbad : ∀ P ∈ pairs n s,
+      (badSet 512 P.1 P.2).card ≤ (n - s) ^ (s * 512) * n ^ ((n - s) * 512) := by
+    intro P hP
+    obtain ⟨h1, h2⟩ := mem_pairs.mp hP
+    exact (card_badSet P.1 P.2 h1 h2).le
+  have hpos : 0 < n ^ ((n - s) * 512) := pow_pos (by omega) _
+  have hexp : s * 512 + (n - s) * 512 = n * 512 := by omega
+  have hlt : (pairs n s).card * ((n - s) ^ (s * 512) * n ^ ((n - s) * 512))
+      < Fintype.card (Fin n × Fin 512 → Fin n) := by
+    rw [Fintype.card_fun, Fintype.card_prod, Fintype.card_fin, Fintype.card_fin]
+    calc (pairs n s).card * ((n - s) ^ (s * 512) * n ^ ((n - s) * 512))
+        ≤ 4 ^ n * ((n - s) ^ (s * 512) * n ^ ((n - s) * 512)) :=
+          Nat.mul_le_mul_right _ (card_pairs_le n s)
+      _ = 4 ^ n * (n - s) ^ (s * 512) * n ^ ((n - s) * 512) := (Nat.mul_assoc _ _ _).symm
+      _ < n ^ (s * 512) * n ^ ((n - s) * 512) :=
+          Nat.mul_lt_mul_of_pos_right (pow_arith hn hs) hpos
+      _ = n ^ (n * 512) := by rw [← Nat.pow_add, hexp]
+  obtain ⟨π, hπ⟩ :=
+    exists_forall_notMem (pairs n s) (fun P => badSet 512 P.1 P.2) _ hbad hlt
+  refine ⟨π, fun A B hA hB => ?_⟩
+  have hAB : π ∉ badSet 512 A B := hπ (A, B) (mem_pairs.mpr ⟨hA, hB⟩)
+  by_contra hcon
+  exact hAB (mem_badSet.mpr fun u hu j hj => hcon ⟨u, hu, j, hj⟩)
+
+end ExpanderAux
+
+/-- **Sparse expanders exist.** For `n ≥ 1` there is a graph on `Fin n` with at most `512 n` edges
+such that any two disjoint vertex sets with at least `n / 16` elements each are joined by an
+edge. -/
+theorem exists_sparse_expander {n : ℕ} (hn : 1 ≤ n) :
+    ∃ G : SimpleGraph (Fin n), G.edgeSet.ncard ≤ 512 * n ∧
+      ∀ A B : Finset (Fin n), Disjoint A B → n ≤ 16 * A.card → n ≤ 16 * B.card →
+        ∃ a ∈ A, ∃ b ∈ B, G.Adj a b := by
+  obtain ⟨π, hπ⟩ :=
+    ExpanderAux.exists_good (s := (n + 15) / 16) hn (by omega) (by omega)
+  refine ⟨ExpanderAux.graphOf π, ?_, ?_⟩
+  · calc (ExpanderAux.graphOf π).edgeSet.ncard ≤ n * 512 :=
+          ExpanderAux.ncard_edgeSet_graphOf_le π
+      _ = 512 * n := Nat.mul_comm _ _
+  · intro A B hAB hA hB
+    obtain ⟨A', hA', hA'card⟩ :=
+      Finset.exists_subset_card_eq (show (n + 15) / 16 ≤ A.card by omega)
+    obtain ⟨B', hB', hB'card⟩ :=
+      Finset.exists_subset_card_eq (show (n + 15) / 16 ≤ B.card by omega)
+    obtain ⟨u, hu, j, hj⟩ := hπ A' B' hA'card hB'card
+    refine ⟨u, hA' hu, π (u, j), hB' hj, (ExpanderAux.graphOf_adj π _ _).mpr ⟨?_, j, Or.inl rfl⟩⟩
+    intro huv
+    have hmem : π (u, j) ∈ B := hB' hj
+    rw [← huv] at hmem
+    exact Finset.disjoint_left.mp hAB (hA' hu) hmem
+
+end Erdos1182
+
+end ExpanderPart
+
+section C5Part
+
+/-
+# The blow-up of the 5-cycle
+
+The blow-up of `C_5` on `Fin N` is triangle-free, and its complement does not contain a graph on
+`n` vertices (`N = 2n - 1`) in which any two disjoint sets of about `n / 15` vertices are joined.
+-/
+
+namespace Erdos1182
+
+/-- The blow-up of the 5-cycle on `Fin N`: `x` and `y` are adjacent iff their residues modulo `5`
+are consecutive. -/
+def c5Blowup (N : ℕ) : SimpleGraph (Fin N) where
+  Adj x y := (x.val + 1) % 5 = y.val % 5 ∨ (y.val + 1) % 5 = x.val % 5
+  symm := ⟨fun _ _ h => h.symm⟩
+  loopless := ⟨fun x h => by omega⟩
+
+theorem c5Blowup_adj {N : ℕ} {x y : Fin N} :
+    (c5Blowup N).Adj x y ↔ (x.val + 1) % 5 = y.val % 5 ∨ (y.val + 1) % 5 = x.val % 5 := Iff.rfl
+
+/-- The blow-up of the 5-cycle has no triangle. -/
+theorem c5Blowup_cliqueFree (N : ℕ) : (c5Blowup N).CliqueFree 3 := by
+  refine cliqueFree3_of_forall fun a b c hab hac hbc => ?_
+  rw [c5Blowup_adj] at hab hac hbc
+  omega
+
+namespace C5Aux
+
+/-- The vertices that `φ` sends to the residue class `r` modulo `5`. -/
+def fiber {n N : ℕ} (φ : Fin n → Fin N) (r : ℕ) : Finset (Fin n) :=
+  Finset.univ.filter fun v => (φ v).val % 5 = r
+
+theorem mem_fiber {n N : ℕ} {φ : Fin n → Fin N} {r : ℕ} {v : Fin n} :
+    v ∈ fiber φ r ↔ (φ v).val % 5 = r := by
+  simp [fiber]
+
+/-- The five residue classes partition the vertices. -/
+theorem sum_card_fiber {n N : ℕ} (φ : Fin n → Fin N) :
+    (fiber φ 0).card + (fiber φ 1).card + (fiber φ 2).card + (fiber φ 3).card +
+      (fiber φ 4).card = n := by
+  have h := Finset.card_eq_sum_card_fiberwise (f := fun v : Fin n => (φ v).val % 5)
+    (s := Finset.univ) (t := Finset.range 5)
+    (fun v _ => Finset.mem_coe.mpr (Finset.mem_range.mpr (Nat.mod_lt _ (by norm_num))))
+  rw [Finset.card_univ, Fintype.card_fin] at h
+  simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] at h
+  exact h.symm
+
+/-- A residue class of an injection into `Fin N` has at most `(N + 4) / 5` elements. -/
+theorem card_fiber_le {n N : ℕ} (φ : Fin n → Fin N) (hφ : Function.Injective φ) (r : ℕ) :
+    5 * (fiber φ r).card ≤ N + 4 := by
+  have h : (fiber φ r).card ≤ (Finset.range ((N + 4) / 5)).card := by
+    refine Finset.card_le_card_of_injOn (fun v => (φ v).val / 5) ?_ ?_
+    · intro v _
+      have hv := (φ v).isLt
+      show (φ v).val / 5 ∈ Finset.range ((N + 4) / 5)
+      rw [Finset.mem_range]
+      omega
+    · intro v hv w hw hvw
+      have hv' : (φ v).val % 5 = r := mem_fiber.mp (Finset.mem_coe.mp hv)
+      have hw' : (φ w).val % 5 = r := mem_fiber.mp (Finset.mem_coe.mp hw)
+      have hvw' : (φ v).val / 5 = (φ w).val / 5 := hvw
+      exact hφ (Fin.ext (by omega))
+  rw [Finset.card_range] at h
+  omega
+
+/-- Two large residue classes with consecutive residues contain an edge of `G` that `φ` sends to
+an edge of the blow-up of the 5-cycle. -/
+theorem exists_adj_of_fibers {n N s : ℕ} {G : SimpleGraph (Fin n)}
+    (hP : ∀ A B : Finset (Fin n), Disjoint A B → s ≤ A.card → s ≤ B.card →
+      ∃ a ∈ A, ∃ b ∈ B, G.Adj a b)
+    (φ : Fin n → Fin N) {r t : ℕ} (hrt : (r + 1) % 5 = t % 5)
+    (hr : s ≤ (fiber φ r).card) (ht : s ≤ (fiber φ t).card) :
+    ∃ a b, G.Adj a b ∧ (c5Blowup N).Adj (φ a) (φ b) := by
+  have hdisj : Disjoint (fiber φ r) (fiber φ t) := by
+    rw [Finset.disjoint_left]
+    intro v hv hv'
+    rw [mem_fiber] at hv hv'
+    omega
+  obtain ⟨a, ha, b, hb, hab⟩ := hP _ _ hdisj hr ht
+  rw [mem_fiber] at ha hb
+  refine ⟨a, b, hab, c5Blowup_adj.mpr (Or.inl ?_)⟩
+  omega
+
+end C5Aux
+
+/-- **The blow-up of the 5-cycle blocks expanding graphs.** Let `G` be a graph on `n` vertices in
+which any two disjoint sets of at least `s` vertices are joined by an edge, with `1 ≤ s` and
+`15 s < n + 9`. Then every injection of the vertices of `G` into `Fin (2n - 1)` sends some edge of
+`G` to an edge of the blow-up of the 5-cycle. -/
+theorem c5Blowup_blocks {n s : ℕ} (hs : 1 ≤ s) (hn : 15 * s < n + 9) (G : SimpleGraph (Fin n))
+    (hP : ∀ A B : Finset (Fin n), Disjoint A B → s ≤ A.card → s ≤ B.card →
+      ∃ a ∈ A, ∃ b ∈ B, G.Adj a b)
+    (φ : Fin n → Fin (2 * n - 1)) (hφ : Function.Injective φ) :
+    ∃ a b, G.Adj a b ∧ (c5Blowup (2 * n - 1)).Adj (φ a) (φ b) := by
+  by_contra hcon
+  have key : ∀ r t : ℕ, (r + 1) % 5 = t % 5 →
+      (C5Aux.fiber φ r).card < s ∨ (C5Aux.fiber φ t).card < s := by
+    intro r t hrt
+    by_contra h
+    push Not at h
+    exact hcon (C5Aux.exists_adj_of_fibers hP φ hrt h.1 h.2)
+  have h01 := key 0 1 (by decide)
+  have h12 := key 1 2 (by decide)
+  have h23 := key 2 3 (by decide)
+  have h34 := key 3 4 (by decide)
+  have h40 := key 4 0 (by decide)
+  have hsum := C5Aux.sum_card_fiber φ
+  have hb0 := C5Aux.card_fiber_le φ hφ 0
+  have hb1 := C5Aux.card_fiber_le φ hφ 1
+  have hb2 := C5Aux.card_fiber_le φ hφ 2
+  have hb3 := C5Aux.card_fiber_le φ hφ 3
+  have hb4 := C5Aux.card_fiber_le φ hφ 4
+  omega
+
+end Erdos1182
+
+end C5Part
+
+section PartIIPart
+
+/-
+# Erdős Problem 1182, parts (ii) and (iii): `F(n) = Θ(n)`
+
+`F(n)` is the largest `q` such that every connected graph on `n` vertices with at most `q` edges
+has `R(K_3, G) = 2n - 1`.
+
+* Lower bound `n - 1 ≤ F n` (`F_ge_pred`): Chvátal's theorem for `K_3`. A triangle-free graph
+  `C` on `2n - 1` vertices either has a vertex of degree at least `n`, whose neighbourhood is an
+  independent set of `C`, or all its degrees are at most `n - 1`, and then a tree on `n` vertices
+  embeds greedily into the complement.
+* Upper bound `F n ≤ 513 n` for `n ≥ 82` (`F_le`): a graph with at most `512 n` edges in which
+  any two disjoint sets of `n / 16` vertices are joined, made connected by a star, is blocked by
+  the blow-up of the 5-cycle on `2n - 1` vertices. This is the idea of Brandt's bound
+  `F(n) ≤ 84 n` (expanding graphs are not `3`-good), with a weaker constant.
+
+Main results: `erdos_1182_ii` and `erdos_1182_iii`, which are the statements
+`erdos_1182.parts.ii` and `erdos_1182.parts.iii` of Formal Conjectures, and `F_ge_pred`,
+`chvatal`, which are its variants `erdos_1182.variants.F_ge_pred` and
+`erdos_1182.variants.chvatal`.
+-/
+
+open Finset SimpleGraph Filter Asymptotics
+
+namespace Erdos1182
+
+/- ## The lower bound: trees are `3`-good -/
+
+/-- **Chvátal's theorem for `K_3`**, in the form used here: a connected graph on `n` vertices with
+at most `n - 1` edges embeds in the complement of every triangle-free graph on `2n - 1`
+vertices. -/
+theorem tree_embeds {n : ℕ} (G : SimpleGraph (Fin n)) (hG : G.Connected)
+    (hE : G.edgeSet.ncard + 1 ≤ n) (C : SimpleGraph (Fin (2 * n - 1))) (hC : C.CliqueFree 3) :
+    ∃ φ : Fin n → Fin (2 * n - 1), Function.Injective φ ∧
+      ∀ a b, G.Adj a b → ¬ C.Adj (φ a) (φ b) := by
+  classical
+  have hn : 1 ≤ n := by
+    obtain ⟨v⟩ := hG.nonempty
+    exact Nat.one_le_iff_ne_zero.mpr (fun h => (h ▸ v).elim0)
+  by_cases hdeg : ∃ x₀, n ≤ C.degree x₀
+  · -- the neighbourhood of `x₀` is an independent set of `C` with at least `n` vertices
+    obtain ⟨x₀, hx₀⟩ := hdeg
+    have hcard : Fintype.card (Fin n) ≤ Fintype.card (C.neighborFinset x₀) := by
+      rw [Fintype.card_fin, Fintype.card_coe, card_neighborFinset_eq_degree]
+      exact hx₀
+    obtain ⟨g⟩ := Function.Embedding.nonempty_of_card_le hcard
+    refine ⟨fun x => (g x : Fin (2 * n - 1)), fun x y h => g.injective (Subtype.ext h),
+      fun x y _ hadj => ?_⟩
+    have hx := (mem_neighborFinset _ _ _).mp (g x).2
+    have hy := (mem_neighborFinset _ _ _).mp (g y).2
+    exact CliqueFree3.false hC hx hy hadj
+  · -- all degrees of `C` are at most `n - 1`: embed greedily into the complement
+    push Not at hdeg
+    have hB : ∀ (w : Fin (2 * n - 1)) (S : Finset (Fin (2 * n - 1))), w ∈ S →
+        S.card < Fintype.card (Fin n) → ∃ w', w' ∉ S ∧ Cᶜ.Adj w w' := by
+      intro w S hwS hS
+      rw [Fintype.card_fin] at hS
+      have h1 : (S ∪ C.neighborFinset w).card < 2 * n - 1 := by
+        have h2 := card_union_le S (C.neighborFinset w)
+        have h3 := hdeg w
+        rw [card_neighborFinset_eq_degree] at h2
+        omega
+      obtain ⟨w', hw'⟩ : ∃ w', w' ∉ S ∪ C.neighborFinset w := by
+        by_contra hcon
+        push Not at hcon
+        rw [eq_univ_of_forall hcon, card_univ, Fintype.card_fin] at h1
+        exact lt_irrefl _ h1
+      rw [mem_union, not_or] at hw'
+      refine ⟨w', hw'.1, ?_⟩
+      rw [compl_adj]
+      exact ⟨fun h => hw'.1 (h ▸ hwS), fun hadj => hw'.2 ((mem_neighborFinset _ _ _).mpr hadj)⟩
+    obtain ⟨φ, hφ, hφ'⟩ := exists_embedding_of_connected_of_card_edges G Cᶜ hG
+      (by rw [Fintype.card_fin]; exact hE) ⟨⟨0, by omega⟩⟩ hB
+    exact ⟨φ, hφ, fun a b hab => ((compl_adj _ _ _).mp (hφ' a b hab)).2⟩
+
+/-- A connected graph on `n` vertices with at most `n - 1` edges is `3`-good. -/
+theorem isTriangleGood_of_card_edges {n : ℕ} (G : SimpleGraph (Fin n)) (hG : G.Connected)
+    (hE : G.edgeSet.ncard + 1 ≤ n) : IsTriangleGood G := by
+  rw [isTriangleGood_iff G hG, mem_ramseySet_iff]
+  exact fun C hC => tree_embeds G hG hE C hC
+
+/-- **Chvátal's theorem for `K_3`**: every tree on `n` vertices has `R(K_3, T) = 2n - 1`.
+This is the statement `erdos_1182.variants.chvatal` of Formal Conjectures. -/
+theorem chvatal {n : ℕ} (T : SimpleGraph (Fin n)) (hT : T.IsTree) : IsTriangleGood T := by
+  classical
+  refine isTriangleGood_of_card_edges T hT.connected ?_
+  have h := hT.card_edgeFinset
+  rw [Fintype.card_fin, ← Set.ncard_coe_finset, coe_edgeFinset] at h
+  exact h.le
+
+/-- `n - 1 ≤ F n` for `n ≥ 2`. This is the statement `erdos_1182.variants.F_ge_pred` of Formal
+Conjectures. -/
+theorem F_ge_pred {n : ℕ} (hn : 2 ≤ n) : n - 1 ≤ F n := by
+  refine le_F ?_ fun G hG hE => isTriangleGood_of_card_edges G hG (by omega)
+  rw [Nat.choose_two_right, Nat.le_div_iff_mul_le (by norm_num)]
+  calc (n - 1) * 2 = 2 * (n - 1) := Nat.mul_comm _ _
+    _ ≤ n * (n - 1) := Nat.mul_le_mul_right _ hn
+
+/- ## The upper bound: sparse connected graphs that are not `3`-good -/
+
+/-- The star with centre `c`. -/
+def starAt {n : ℕ} (c : Fin n) : SimpleGraph (Fin n) where
+  Adj u v := u ≠ v ∧ (u = c ∨ v = c)
+  symm := ⟨fun _ _ h => ⟨h.1.symm, h.2.symm⟩⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+/-- Adding a star makes a graph connected. -/
+theorem sup_starAt_connected {n : ℕ} (G : SimpleGraph (Fin n)) (c : Fin n) :
+    (G ⊔ starAt c).Connected := by
+  rw [connected_iff_exists_forall_reachable]
+  refine ⟨c, fun v => ?_⟩
+  by_cases hv : v = c
+  · subst hv
+    exact Reachable.refl _
+  · exact Adj.reachable ((sup_adj _ _ _ _).mpr (Or.inr ⟨fun h => hv h.symm, Or.inl rfl⟩))
+
+/-- A star on `n` vertices has at most `n` edges. -/
+theorem ncard_edgeSet_starAt_le {n : ℕ} (c : Fin n) : (starAt c).edgeSet.ncard ≤ n := by
+  have hsub : (starAt c).edgeSet ⊆ Set.range (fun v : Fin n => s(c, v)) := by
+    intro e he
+    induction e using Sym2.ind with
+    | h u v =>
+      rw [mem_edgeSet] at he
+      rcases he.2 with h | h
+      · exact ⟨v, by rw [h]⟩
+      · exact ⟨u, by rw [h]; exact Sym2.eq_swap⟩
+  calc (starAt c).edgeSet.ncard ≤ (Set.range fun v : Fin n => s(c, v)).ncard :=
+        Set.ncard_le_ncard hsub (Set.toFinite _)
+    _ ≤ n := by
+        rw [← Set.image_univ]
+        refine (Set.ncard_image_le (Set.toFinite _)).trans ?_
+        rw [Set.ncard_univ, Nat.card_fin]
+
+/-- For `n ≥ 82` there is a connected graph on `n` vertices with at most `513 n` edges that is
+not `3`-good. -/
+theorem exists_connected_not_good {n : ℕ} (hn : 82 ≤ n) :
+    ∃ G : SimpleGraph (Fin n), G.Connected ∧ G.edgeSet.ncard ≤ 513 * n ∧ ¬ IsTriangleGood G := by
+  obtain ⟨G₀, hE₀, hP₀⟩ := exists_sparse_expander (n := n) (by omega)
+  obtain ⟨c⟩ : Nonempty (Fin n) := ⟨⟨0, by omega⟩⟩
+  refine ⟨G₀ ⊔ starAt c, sup_starAt_connected G₀ c, ?_, ?_⟩
+  · calc (G₀ ⊔ starAt c).edgeSet.ncard = (G₀.edgeSet ∪ (starAt c).edgeSet).ncard := by
+          rw [edgeSet_sup]
+      _ ≤ G₀.edgeSet.ncard + (starAt c).edgeSet.ncard := Set.ncard_union_le _ _
+      _ ≤ 512 * n + n := Nat.add_le_add hE₀ (ncard_edgeSet_starAt_le c)
+      _ = 513 * n := by ring
+  · refine not_isTriangleGood_of (by omega) _ ?_
+    rw [mem_ramseySet_iff]
+    push Not
+    refine ⟨c5Blowup (2 * n - 1), c5Blowup_cliqueFree _, fun φ hφ => ?_⟩
+    refine c5Blowup_blocks (s := (n + 15) / 16) (by omega) (by omega) (G₀ ⊔ starAt c) ?_ φ hφ
+    intro A B hAB hA hB
+    obtain ⟨a, ha, b, hb, hadj⟩ := hP₀ A B hAB (by omega) (by omega)
+    exact ⟨a, ha, b, hb, (sup_adj _ _ _ _).mpr (Or.inl hadj)⟩
+
+/-- `F n ≤ 513 n` for `n ≥ 82`. -/
+theorem F_le {n : ℕ} (hn : 82 ≤ n) : F n ≤ 513 * n := by
+  obtain ⟨G, hG, hE, hbad⟩ := exists_connected_not_good hn
+  unfold F
+  refine csSup_le' ?_
+  rintro q ⟨-, hq⟩
+  by_contra hcon
+  push Not at hcon
+  exact hbad (hq G hG (by omega))
+
+/- ## Parts (ii) and (iii) -/
+
+/-- **Erdős Problem 1182, part (ii).** `F(n) = Θ(n)`. This is the statement
+`erdos_1182.parts.ii` of Formal Conjectures. -/
+theorem erdos_1182_ii :
+    (fun n : ℕ => (F n : ℝ)) =Θ[atTop] erdos_1182.parts.ii.answer := by
+  have hans : erdos_1182.parts.ii.answer = fun n : ℕ => (n : ℝ) := rfl
+  rw [hans]
+  refine ⟨IsBigO.of_bound 513 ?_, IsBigO.of_bound 2 ?_⟩
+  · filter_upwards [eventually_ge_atTop 82] with n hn
+    rw [Real.norm_of_nonneg (Nat.cast_nonneg _), Real.norm_of_nonneg (Nat.cast_nonneg _)]
+    exact_mod_cast F_le hn
+  · filter_upwards [eventually_ge_atTop 2] with n hn
+    rw [Real.norm_of_nonneg (Nat.cast_nonneg _), Real.norm_of_nonneg (Nat.cast_nonneg _)]
+    have h := F_ge_pred hn
+    have h2 : n ≤ 2 * F n := by omega
+    exact_mod_cast h2
+
+/-- **Erdős Problem 1182, part (iii).** `F(n) / n` does not tend to infinity. This is the
+statement `erdos_1182.parts.iii` of Formal Conjectures. -/
+theorem erdos_1182_iii : ¬ Tendsto (fun n : ℕ => (F n : ℝ) / n) atTop atTop := by
+  intro h
+  have h1 := h.eventually_gt_atTop (513 : ℝ)
+  have h2 : ∀ᶠ n : ℕ in atTop, (F n : ℝ) / n ≤ 513 := by
+    filter_upwards [eventually_ge_atTop 82] with n hn
+    have hn0 : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+    rw [div_le_iff₀ hn0]
+    exact_mod_cast F_le hn
+  obtain ⟨n, hn1, hn2⟩ := (h1.and h2).exists
+  linarith
+
+end Erdos1182
+
+/- ## Comparison with the statements in Formal Conjectures
+
+The four examples check that the theorems above have exactly the types of the corresponding
+Formal Conjectures statements (`statement_of%` reads only the statement of the stub). -/
+
+example : statement_of% Erdos1182.erdos_1182.parts.ii := Erdos1182.erdos_1182_ii
+example : statement_of% Erdos1182.erdos_1182.parts.iii := Erdos1182.erdos_1182_iii
+example : statement_of% Erdos1182.erdos_1182.variants.F_ge_pred := @Erdos1182.F_ge_pred
+example : statement_of% Erdos1182.erdos_1182.variants.chvatal := @Erdos1182.chvatal
+
+end PartIIPart
+
 /- ## Axiom check -/
 
 #print axioms Erdos1182.f_lower
@@ -9787,3 +10459,11 @@ example : erdos_1182_i_statement_with%
 #print axioms Erdos1182.f_upper_sharp
 #print axioms Erdos1182.ramsey3_lower_kim
 #print axioms Erdos1182.erdos_1182_i
+#print axioms Erdos1182.exists_embedding_of_connected_of_card_edges
+#print axioms Erdos1182.exists_sparse_expander
+#print axioms Erdos1182.c5Blowup_blocks
+#print axioms Erdos1182.chvatal
+#print axioms Erdos1182.F_ge_pred
+#print axioms Erdos1182.F_le
+#print axioms Erdos1182.erdos_1182_ii
+#print axioms Erdos1182.erdos_1182_iii

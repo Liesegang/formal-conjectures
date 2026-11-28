@@ -1,6 +1,6 @@
-# Erdős 問題 #1182 (i) の証明の解説
+# Erdős 問題 #1182 の証明の解説
 
-2026-11-28 作成。
+2026-11-28 作成。§1〜§12 は (i)（$f(n)$ の大きさ）、§13 は同日に追記した (ii)・(iii)（$F(n)$）を扱う。
 
 - 機械検証済みなのは [Main.lean](Main.lean) である。この文書はそれを人が追うための解説で、文書自体は検証されていない。食い違いがあれば Lean 側が正しい。
 - 証明は AI（Claude）がこのセッションで設計し、Lean で書いた。人はまだ読んでいない。
@@ -34,6 +34,8 @@ Lean での文は `(fun n ↦ (f n : ℝ)) =Θ[atTop] (fun n ↦ (n : ℝ) ^ (3 
 - **定理 3（上界）**。$f(n)=O\bigl(n^{3/2}\sqrt{\log n}\bigr)$（`f_isBigO_upper`）。
 
 定理 3 が今回の中心である。査読済みの文献では見つけられなかった（§11）。
+
+問題の残りの部分である (ii) と (iii) は $F(n)$ についての既知の結果で、§13 で証明する。
 
 ## 2. 下界の概要（`ShearerPart`、`LowerPart`）
 
@@ -297,6 +299,41 @@ $$\lambda_W\frac m4\ge2k\log N,\qquad\frac{mI}{5M}\ge2k\log N$$
 3. **新規性**。上界が既知でないかどうか。文献調査は 2026-11-27 の検索の範囲に限られる（[NOTES.md](NOTES.md) の §2）。
 4. **この解説と Lean の対応**。とくに §3.2 の帰着と §9 の仕上げは Lean の証明が短いので、直接読んで照合しやすい。
 
+## 13. (ii) と (iii)：$F(n)=\Theta(n)$（`TreeEmbedPart`、`ExpanderPart`、`C5Part`、`PartIIPart`）
+
+$F(n)$ は、「$n$ 頂点で辺数が $q$ 以下の連結グラフはすべて 3-good」となる最大の $q$ である（$q\le\binom n2$ の範囲で取る。`Erdos1182.F`）。
+
+**定理 5**（`erdos_1182_ii`）。$F(n)=\Theta(n)$。
+
+**定理 6**（`erdos_1182_iii`）。$F(n)/n$ は無限大に発散しない。
+
+どちらも Formal Conjectures の `erdos_1182.parts.ii`、`erdos_1182.parts.iii` と型が完全に一致する（こちらは右辺が具体的な関数なので、そのままの形で証明できる）。既知の結果で、FC の注記によれば下界は Chvátal（1977）、線形の上界は Brandt（1996、$F(n)\le84n$）と Nikiforov–Rousseau（2009、$F(n)<50n$）による。ここでは原論文を見ずに証明を組み立てたので、定数は $513$ と粗い。
+
+### 13.1 下界 $F(n)\ge n-1$（`tree_embeds`、`chvatal`、`F_ge_pred`）
+
+辺数が $n-1$ 以下の連結グラフ $G$ は木である。$C$ を $2n-1$ 頂点の三角形なしグラフとする。
+
+- $C$ に次数 $n$ 以上の頂点があれば、その近傍は $C$ の独立集合なので、補グラフに $K_n$ がある。$G$ はそこに入る。
+- そうでなければ、$C$ の次数はすべて $n-1$ 以下である。頂点 $w$ と、$w$ を含む $n$ 元未満の集合 $S$ を取ると、$\lvert S\rvert+\deg_C(w)\le 2n-2<2n-1$ なので、$S$ の外に補グラフでの $w$ の隣接点がある。この性質があれば、木は葉を 1 つずつ外す帰納法で貪欲に埋め込める（`exists_embedding_of_connected_of_card_edges`）。
+
+したがって $G$ は 3-good で、$n\ge2$ なら $F(n)\ge n-1$ である。
+
+### 13.2 上界 $F(n)\le 513n$（$n\ge82$）（`F_le`）
+
+3-good でない連結グラフを、辺数 $513n$ 以下で作る。
+
+1. **疎な拡張グラフ**（`exists_sparse_expander`）。$n\ge1$ なら、辺数が $512n$ 以下で、互いに交わらない 2 つの頂点集合がどちらも $n/16$ 元以上なら必ず辺で結ばれるグラフがある。証明は数え上げである。関数 $\pi:[n]\times[512]\to[n]$ ごとに、辺 $\{u,\pi(u,j)\}$ からなるグラフを考える。$s=\lceil n/16\rceil$ 元集合の対 $(A,B)$ は高々 $4^n$ 通りで、「$A$ から $B$ への矢が 1 本もない」$\pi$ は $(n-s)^{512s}\,n^{512(n-s)}$ 個である。$16(n-s)\le15n$ と $4\cdot15^{32}<16^{32}$ から $4^n(n-s)^{512s}<n^{512s}$ が出るので、どの対についても矢がある $\pi$ が存在する。
+2. **連結にする**。1 頂点を中心とする星を足す。辺は高々 $n$ 本増え、拡張性は保たれる。
+3. **5 サイクルのブローアップ**（`c5Blowup`、`c5Blowup_blocks`）。$2n-1$ 頂点を 5 で割った余りで 5 つの類に分け、余りが隣り合う類の間をすべて結ぶ。このグラフ $C$ は三角形を含まない。単射 $\varphi$ に対して $X_r=\{v:\varphi(v)\equiv r \pmod 5\}$ と置くと、$\lvert X_r\rvert\le(2n+3)/5$ である。$G$ の辺が $C$ の辺に写らないとすると、余りが隣り合う $X_r$ と $X_{r+1}$ の間に $G$ の辺はないので、拡張性からどちらかは $s$ 元未満である。5 サイクルで互いに隣り合わない添字は高々 2 つなので
+$$n\le 2\cdot\frac{2n+3}{5}+3(s-1),\qquad\text{すなわち}\quad n+9\le15s$$
+となる。$s=\lceil n/16\rceil$、$n\ge82$ ではこれは成り立たない。
+
+よって、このグラフはどの単射でも $C$ にブロックされ、3-good でない。$F(n)$ はその辺数より小さいので、$F(n)\le513n$ である。
+
+### 13.3 まとめ
+
+$n-1\le F(n)\le513n$ から定理 5 が出る。定理 6 は上界からすぐに従う。FC の変種のうち `chvatal` と `F_ge_pred` も同じ型で証明した。`brandt`（$F(n)\le84n$）や `nikiforov_rousseau`（$F(n)<50n$）は、定数が届かないので証明していない。
+
 ## 付録：Lean との対応
 
 | 内容 | 節 | 主な名前 |
@@ -316,3 +353,7 @@ $$\lambda_W\frac m4\ge2k\log N,\qquad\frac{mI}{5M}\ge2k\log N$$
 | 数値 | `NumDefsPart`、`NumGlobalProofPart`、`NumEdgeProofPart` | `NumGlobal`、`NumEdge`、`numGlobal_eventually`、`numEdge_eventually` |
 | 帰着 | `ReductionPart` | `BlockerAt`、`BlockerStatement`、`f_isBigO_of_blocker` |
 | 仕上げ | `AssemblePart`、`BlockerPart`、`FinalPart` | `good_mass`、`survive`、`exists_history`、`blockerAt_of_num`、`blockerStatement`、`erdos_1182_i` |
+| 木の埋め込み | `TreeEmbedPart` | `exists_embedding_of_connected_of_card_edges` |
+| 疎な拡張グラフ | `ExpanderPart` | `exists_sparse_expander` |
+| 5 サイクルのブローアップ | `C5Part` | `c5Blowup`、`c5Blowup_cliqueFree`、`c5Blowup_blocks` |
+| (ii) と (iii) | `PartIIPart` | `tree_embeds`、`chvatal`、`F_ge_pred`、`F_le`、`erdos_1182_ii`、`erdos_1182_iii` |
