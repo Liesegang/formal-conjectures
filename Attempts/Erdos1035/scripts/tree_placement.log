@@ -1,0 +1,22 @@
+m=10 b=5 d0=3 alpha=0.03 c0=0.03: M=1024, 32 cells of size 32, density of H' = 0.118, largest degree of a vertex of X = 0.481
+  structured: allowed proportion 0.6236; NO pools found; vertices of X with no allowed cell: 10; fewest allowed vertices of a cell: 605
+  random:     places without any candidate 1/1024; maximum matching 1023/1024
+m=11 b=6 d0=3 alpha=0.03 c0=0.02: M=2048, 64 cells of size 32, density of H' = 0.131, largest degree of a vertex of X = 0.420
+  structured: allowed proportion 0.5175; NO pools found; vertices of X with no allowed cell: 13; fewest allowed vertices of a cell: 1023
+  random:     places without any candidate 3/2048; maximum matching 2045/2048
+m=12 b=6 d0=3 alpha=0.03 c0=0.03: M=4096, 64 cells of size 64, density of H' = 0.141, largest degree of a vertex of X = 0.514
+  structured: allowed proportion 0.5111; NO pools found; vertices of X with no allowed cell: 20; fewest allowed vertices of a cell: 2052
+  random:     places without any candidate 7/4096; maximum matching 4089/4096
+m=12 b=7 d0=3 alpha=0.03 c0=0.02: M=4096, 128 cells of size 32, density of H' = 0.160, largest degree of a vertex of X = 0.520
+  structured: allowed proportion 0.3989; NO pools found; vertices of X with no allowed cell: 19; fewest allowed vertices of a cell: 1559
+  random:     places without any candidate 9/4096; maximum matching 4087/4096
+m=12 b=7 d0=4 alpha=0.05 c0=0.02: M=4096, 128 cells of size 32, density of H' = 0.202, largest degree of a vertex of X = 0.469
+  structured: allowed proportion 0.2626; NO pools found; vertices of X with no allowed cell: 8; fewest allowed vertices of a cell: 997
+  random:     places without any candidate 31/4096; maximum matching 4065/4096
+m=12 b=7 d0=4 alpha=0.08 c0=0.02: M=4096, 128 cells of size 32, density of H' = 0.298, largest degree of a vertex of X = 0.594
+  structured: allowed proportion 0.1148; NO pools found; vertices of X with no allowed cell: 87; fewest allowed vertices of a cell: 425
+  random:     places without any candidate 1135/4096; maximum matching 2961/4096
+
+real	0m52.358s
+user	0m0.000s
+sys	0m0.015s

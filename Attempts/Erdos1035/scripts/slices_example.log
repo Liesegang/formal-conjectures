@@ -1,0 +1,12 @@
+n = 12, M = 2048, slices = 8, degree of H' = 512 = M/4
+expected alive fraction for a uniform placement: (7/8)^12 = 0.2014 < 1/4
+uniform: matching 992/2048, vertices w without candidates 1056, min over slices of #w alive 398 (cluster size 512)
+prefix : matching 2048/2048, vertices w without candidates 0, min over slices of #w alive 1024 (cluster size 512)
+n = 12, M = 2048, slices = 8, degree of H' = 512 = M/4
+expected alive fraction for a uniform placement: (7/8)^12 = 0.2014 < 1/4
+uniform: matching 971/2048, vertices w without candidates 1077, min over slices of #w alive 391 (cluster size 512)
+prefix : matching 2048/2048, vertices w without candidates 0, min over slices of #w alive 1024 (cluster size 512)
+n = 12, M = 2048, slices = 8, degree of H' = 512 = M/4
+expected alive fraction for a uniform placement: (7/8)^12 = 0.2014 < 1/4
+uniform: matching 956/2048, vertices w without candidates 1092, min over slices of #w alive 383 (cluster size 512)
+prefix : matching 2048/2048, vertices w without candidates 0, min over slices of #w alive 1024 (cluster size 512)

@@ -22,6 +22,12 @@ What is proved here (no `sorry`, standard axioms only):
 * `Erdos1035Attempt.erdos_1035_eventual_const_le` — any constant that works for all large `n`
   satisfies `c ≤ 1 / 2` (witness: unbalanced complete bipartite graphs).
 * `Erdos1035Attempt.threshold_three` — for `n = 3` the exact minimum-degree threshold is `6`.
+* `Erdos1035Attempt.erdos_1035_of_labelling` — a reduction: the statement of the problem follows
+  from `Erdos1035Attempt.LabellingProperty δ m` for one `δ > 0` and all large `m`. The labelling
+  property is a statement about bipartite graphs of bounded degree; it is **not** proved here.
+* `Erdos1035Attempt.labellingProperty_of_small` — the labelling property holds when
+  `4 * (m + 1) * δ < 1`. So the property is true for densities of order `1 / m`; a fixed
+  `δ > 0` and all large `m`, as the reduction needs, is not reached.
 -/
 
 open SimpleGraph
@@ -560,6 +566,364 @@ theorem threshold_three :
   norm_num
   omega
 
+/- ### Reduction to a labelling statement -/
+
+/-- The number of ones of a bit vector. -/
+def wt {n : ℕ} (v : Fin n → Bool) : ℕ := ∑ i, (v i).toNat
+
+/-- `|u| + |v| = #{i | u i ≠ v i} + 2 * |u ∧ v|`. -/
+lemma wt_add_wt {n : ℕ} (u v : Fin n → Bool) :
+    wt u + wt v =
+      (Finset.univ.filter (fun i => u i ≠ v i)).card + 2 * wt (fun i => u i && v i) := by
+  unfold wt
+  rw [Finset.card_filter, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl (fun i _ => ?_)
+  cases hu : u i <;> cases hv : v i <;> simp [hu, hv]
+
+/-- Dropping the last coordinate. -/
+def initBits {m : ℕ} (v : Fin (m + 1) → Bool) : Fin m → Bool := fun i => v (Fin.castSucc i)
+
+lemma wt_eq_initBits {m : ℕ} (v : Fin (m + 1) → Bool) :
+    wt v = wt (initBits v) + (v (Fin.last m)).toNat := by
+  unfold wt initBits
+  rw [Fin.sum_univ_castSucc]
+
+/-- A bit vector is determined by its first coordinates and the parity of its weight. -/
+lemma eq_of_initBits_eq {m : ℕ} {v w : Fin (m + 1) → Bool} (h : initBits v = initBits w)
+    (hp : wt v % 2 = wt w % 2) : v = w := by
+  have hl : v (Fin.last m) = w (Fin.last m) := by
+    rw [wt_eq_initBits v, wt_eq_initBits w, h] at hp
+    cases hv : v (Fin.last m) <;> cases hw : w (Fin.last m) <;> rw [hv, hw] at hp <;>
+      first
+        | rfl
+        | (exfalso; simp only [Bool.toNat_false, Bool.toNat_true] at hp; omega)
+  funext i
+  refine Fin.lastCases hl (fun j => ?_) i
+  exact congrFun h j
+
+lemma initBits_dist_le {m : ℕ} (v w : Fin (m + 1) → Bool) :
+    (Finset.univ.filter (fun j => initBits v j ≠ initBits w j)).card ≤
+      (Finset.univ.filter (fun i => v i ≠ w i)).card := by
+  apply Finset.card_le_card_of_injOn (fun j => Fin.castSucc j)
+  · intro j hj
+    rw [Finset.mem_coe, Finset.mem_filter] at hj ⊢
+    exact ⟨Finset.mem_univ _, hj.2⟩
+  · intro a _ b _ hab
+    exact Fin.castSucc_injective _ hab
+
+/-- A vertex, its neighbours and its non-neighbours are all the vertices. -/
+lemma card_nonadj_add_degree_le {N : ℕ} (G : SimpleGraph (Fin N)) [DecidableRel G.Adj]
+    (v : Fin N) :
+    (Finset.univ.filter (fun w => ¬ G.Adj v w ∧ w ≠ v)).card + G.degree v + 1 ≤ N := by
+  have hdisj : Disjoint (Finset.univ.filter (fun w => ¬ G.Adj v w ∧ w ≠ v))
+      (G.neighborFinset v) := by
+    rw [Finset.disjoint_left]
+    intro w hw hw'
+    exact (Finset.mem_filter.mp hw).2.1 ((G.mem_neighborFinset v w).mp hw')
+  have hsub : Finset.univ.filter (fun w => ¬ G.Adj v w ∧ w ≠ v) ∪ G.neighborFinset v ⊆
+      Finset.univ.erase v := by
+    intro w hw
+    rw [Finset.mem_erase]
+    refine ⟨?_, Finset.mem_univ _⟩
+    rcases Finset.mem_union.mp hw with h | h
+    · exact (Finset.mem_filter.mp h).2.2
+    · exact (G.ne_of_adj ((G.mem_neighborFinset v w).mp h)).symm
+  have h1 := Finset.card_le_card hsub
+  rw [Finset.card_union_of_disjoint hdisj, Finset.card_erase_of_mem (Finset.mem_univ v),
+    Finset.card_univ, Fintype.card_fin] at h1
+  have hN : 0 < N := Fin.pos v
+  have hdeg : G.degree v = (G.neighborFinset v).card := rfl
+  omega
+
+/-- The labelling property (LAB) in dimension `m` with density `δ`: for every set `H` of pairs
+in which every element of either side lies in at most `δ * 2 ^ m` pairs, the two sides can be
+labelled by the vertices of `Q_m` so that no pair of `H` gets labels at Hamming distance at
+most `1`. -/
+def LabellingProperty (δ : ℝ) (m : ℕ) : Prop :=
+  ∀ H : Finset (Fin (2 ^ m) × Fin (2 ^ m)),
+    (∀ x, ((H.filter (fun p => p.1 = x)).card : ℝ) ≤ δ * 2 ^ m) →
+    (∀ y, ((H.filter (fun p => p.2 = y)).card : ℝ) ≤ δ * 2 ^ m) →
+    ∃ f g : (Fin m → Bool) → Fin (2 ^ m), Function.Injective f ∧ Function.Injective g ∧
+      ∀ a a', (Finset.univ.filter (fun i => a i ≠ a' i)).card ≤ 1 → (f a, g a') ∉ H
+
+/-- If the labelling property holds in dimension `m` with density `δ`, then every graph on
+`2 ^ (m + 1)` vertices with minimum degree above `(1 - δ / 2) * 2 ^ (m + 1)` contains
+`Q_{m+1}`. -/
+theorem hypercube_isContained_of_labelling (δ : ℝ) (m : ℕ) (hlab : LabellingProperty δ m)
+    (G : SimpleGraph (Fin (2 ^ (m + 1)))) [DecidableRel G.Adj]
+    (hG : ∀ v, (G.degree v : ℝ) > (1 - δ / 2) * 2 ^ (m + 1)) :
+    (hypercube (m + 1)).IsContained G := by
+  -- a bisection of the vertex set
+  obtain ⟨e⟩ : Nonempty (Fin (2 ^ m) ⊕ Fin (2 ^ m) ≃ Fin (2 ^ (m + 1))) :=
+    ⟨finSumFinEquiv.trans (finCongr (by ring))⟩
+  -- every vertex has at most `δ * 2 ^ m` non-neighbours
+  have hpow : (2 : ℝ) ^ (m + 1) = 2 * 2 ^ m := by ring
+  have hnon : ∀ v, ((Finset.univ.filter (fun w => ¬ G.Adj v w ∧ w ≠ v)).card : ℝ)
+      ≤ δ * 2 ^ m := by
+    intro v
+    have h1 := card_nonadj_add_degree_le G v
+    have h2 : ((Finset.univ.filter (fun w => ¬ G.Adj v w ∧ w ≠ v)).card : ℝ) + G.degree v + 1
+        ≤ (2 : ℝ) ^ (m + 1) := by exact_mod_cast h1
+    have h3 := hG v
+    rw [hpow] at h2 h3
+    nlinarith
+  -- the pairs that must be avoided
+  set H : Finset (Fin (2 ^ m) × Fin (2 ^ m)) :=
+    Finset.univ.filter (fun p => ¬ G.Adj (e (Sum.inl p.1)) (e (Sum.inr p.2))) with hH
+  have hmem : ∀ p, p ∈ H ↔ ¬ G.Adj (e (Sum.inl p.1)) (e (Sum.inr p.2)) := by
+    intro p
+    rw [hH, Finset.mem_filter]
+    exact ⟨fun h => h.2, fun h => ⟨Finset.mem_univ _, h⟩⟩
+  have hX : ∀ x, ((H.filter (fun p => p.1 = x)).card : ℝ) ≤ δ * 2 ^ m := by
+    intro x
+    refine le_trans ?_ (hnon (e (Sum.inl x)))
+    have : (H.filter (fun p => p.1 = x)).card ≤
+        (Finset.univ.filter (fun w => ¬ G.Adj (e (Sum.inl x)) w ∧ w ≠ e (Sum.inl x))).card := by
+      apply Finset.card_le_card_of_injOn (fun p => e (Sum.inr p.2))
+      · intro p hp
+        rw [Finset.mem_coe, Finset.mem_filter] at hp ⊢
+        obtain ⟨hp1, hp2⟩ := hp
+        have hp1' := (hmem p).mp hp1
+        rw [hp2] at hp1'
+        exact ⟨Finset.mem_univ _, hp1', fun h => Sum.inr_ne_inl (e.injective h)⟩
+      · intro p hp q hq hpq
+        rw [Finset.mem_coe, Finset.mem_filter] at hp hq
+        have h2 : p.2 = q.2 := Sum.inr.inj (e.injective hpq)
+        exact Prod.ext (hp.2.trans hq.2.symm) h2
+    exact_mod_cast this
+  have hY : ∀ y, ((H.filter (fun p => p.2 = y)).card : ℝ) ≤ δ * 2 ^ m := by
+    intro y
+    refine le_trans ?_ (hnon (e (Sum.inr y)))
+    have : (H.filter (fun p => p.2 = y)).card ≤
+        (Finset.univ.filter (fun w => ¬ G.Adj (e (Sum.inr y)) w ∧ w ≠ e (Sum.inr y))).card := by
+      apply Finset.card_le_card_of_injOn (fun p => e (Sum.inl p.1))
+      · intro p hp
+        rw [Finset.mem_coe, Finset.mem_filter] at hp ⊢
+        obtain ⟨hp1, hp2⟩ := hp
+        have hp1' := (hmem p).mp hp1
+        rw [hp2] at hp1'
+        exact ⟨Finset.mem_univ _, fun h => hp1' h.symm,
+          fun h => Sum.inl_ne_inr (e.injective h)⟩
+      · intro p hp q hq hpq
+        rw [Finset.mem_coe, Finset.mem_filter] at hp hq
+        have h1 : p.1 = q.1 := Sum.inl.inj (e.injective hpq)
+        exact Prod.ext h1 (hp.2.trans hq.2.symm)
+    exact_mod_cast this
+  obtain ⟨f, g, hf, hg, hfg⟩ := hlab H hX hY
+  have hadj : ∀ a a' : Fin m → Bool, (Finset.univ.filter (fun i => a i ≠ a' i)).card ≤ 1 →
+      G.Adj (e (Sum.inl (f a))) (e (Sum.inr (g a'))) := by
+    intro a a' h
+    by_contra hna
+    exact hfg a a' h ((hmem (f a, g a')).mpr hna)
+  -- even vertices go to the first half, odd vertices to the second half
+  obtain ⟨φ, hφ⟩ : ∃ φ : (Fin (m + 1) → Bool) → Fin (2 ^ (m + 1)), ∀ v, φ v =
+      if wt v % 2 = 0 then e (Sum.inl (f (initBits v))) else e (Sum.inr (g (initBits v))) :=
+    ⟨_, fun _ => rfl⟩
+  have hφadj : ∀ v w, (hypercube (m + 1)).Adj v w → G.Adj (φ v) (φ w) := by
+    intro v w hvw
+    have hc : (Finset.univ.filter (fun i => v i ≠ w i)).card = 1 := hypercube_adj.mp hvw
+    have hc' : (Finset.univ.filter (fun i => w i ≠ v i)).card = 1 := hypercube_adj.mp hvw.symm
+    have hpar := wt_add_wt v w
+    rw [hc] at hpar
+    have hd := initBits_dist_le v w
+    rw [hc] at hd
+    have hd' := initBits_dist_le w v
+    rw [hc'] at hd'
+    rw [hφ v, hφ w]
+    by_cases hv : wt v % 2 = 0
+    · have hw : ¬ wt w % 2 = 0 := by omega
+      rw [if_pos hv, if_neg hw]
+      exact hadj _ _ hd
+    · have hw : wt w % 2 = 0 := by omega
+      rw [if_neg hv, if_pos hw]
+      exact (hadj _ _ hd').symm
+  have hφinj : Function.Injective φ := by
+    intro v w hvw
+    rw [hφ v, hφ w] at hvw
+    by_cases hv : wt v % 2 = 0 <;> by_cases hw : wt w % 2 = 0
+    · rw [if_pos hv, if_pos hw] at hvw
+      exact eq_of_initBits_eq (hf (Sum.inl.inj (e.injective hvw))) (by omega)
+    · rw [if_pos hv, if_neg hw] at hvw
+      exact absurd (e.injective hvw) Sum.inl_ne_inr
+    · rw [if_neg hv, if_pos hw] at hvw
+      exact absurd (e.injective hvw) Sum.inr_ne_inl
+    · rw [if_neg hv, if_neg hw] at hvw
+      exact eq_of_initBits_eq (hg (Sum.inr.inj (e.injective hvw))) (by omega)
+  exact ⟨⟨⟨φ, fun {a b} h => hφadj a b h⟩, hφinj⟩⟩
+
+/-- **Reduction of Erdős 1035 to the labelling property.** If the labelling property holds with
+some density `δ > 0` in every dimension `m ≥ m₀`, then the statement of Erdős 1035 holds. -/
+theorem erdos_1035_of_labelling (δ : ℝ) (hδ : 0 < δ) (m₀ : ℕ)
+    (hlab : ∀ m ≥ m₀, LabellingProperty δ m) :
+    ∃ c > 0, ∀ n : ℕ, ∀ (G : SimpleGraph (Fin (2 ^ n))) [DecidableRel G.Adj],
+      (∀ v, (G.degree v : ℝ) > (1 - c) * 2 ^ n) →
+        (SimpleGraph.hypercube n).IsContained G := by
+  rw [erdos_1035_iff_eventually]
+  refine ⟨δ / 2, by positivity, m₀ + 1, ?_⟩
+  intro n hn G _ hG
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  exact hypercube_isContained_of_labelling δ m (hlab m (by omega)) G hG
+
+/-- The conclusion of `erdos_1035_of_labelling` is the Formal Conjectures statement, verbatim.
+The hypothesis `hlab` is not proved in this file. -/
+example (δ : ℝ) (hδ : 0 < δ) (m₀ : ℕ) (hlab : ∀ m ≥ m₀, LabellingProperty δ m) :
+    type_of% @Erdos1035.erdos_1035 :=
+  erdos_1035_of_labelling δ hδ m₀ hlab
+
+/- ### The labelling property for densities below `1 / (4 (m + 1))` -/
+
+/-- A bijection that avoids a sparse set of pairs: if every element lies in at most `D` pairs of
+`H` on either side and `2 * D ≤ N`, some bijection `π` has `(x, π x) ∉ H` for all `x`. -/
+lemma exists_equiv_avoiding {N : ℕ} (H : Finset (Fin N × Fin N)) (D : ℕ)
+    (hX : ∀ x, (H.filter (fun p => p.1 = x)).card ≤ D)
+    (hY : ∀ y, (H.filter (fun p => p.2 = y)).card ≤ D) (hD : 2 * D ≤ N) :
+    ∃ π : Fin N ≃ Fin N, ∀ x, (x, π x) ∉ H := by
+  classical
+  have hrow : ∀ x, (Finset.univ.filter (fun y => (x, y) ∈ H)).card ≤ D := by
+    intro x
+    refine le_trans ?_ (hX x)
+    apply Finset.card_le_card_of_injOn (fun y => (x, y))
+    · intro y hy
+      rw [Finset.mem_coe, Finset.mem_filter] at hy ⊢
+      exact ⟨hy.2, rfl⟩
+    · intro y _ y' _ h
+      exact (Prod.mk.inj h).2
+  have hcol : ∀ y, (Finset.univ.filter (fun x => (x, y) ∈ H)).card ≤ D := by
+    intro y
+    refine le_trans ?_ (hY y)
+    apply Finset.card_le_card_of_injOn (fun x => (x, y))
+    · intro x hx
+      rw [Finset.mem_coe, Finset.mem_filter] at hx ⊢
+      exact ⟨hx.2, rfl⟩
+    · intro x _ x' _ h
+      exact (Prod.mk.inj h).1
+  obtain ⟨g, hginj, hg⟩ : ∃ g : Fin N → Fin N, Function.Injective g ∧
+      ∀ x, g x ∈ Finset.univ.filter (fun y => (x, y) ∉ H) := by
+    rw [← Finset.all_card_le_biUnion_card_iff_exists_injective]
+    intro S
+    by_cases hS : S.card ≤ N - D
+    · rcases S.eq_empty_or_nonempty with rfl | ⟨x, hx⟩
+      · simp
+      · have h1 : Finset.univ.filter (fun y => (x, y) ∉ H) ⊆
+            S.biUnion (fun x => Finset.univ.filter (fun y => (x, y) ∉ H)) :=
+          Finset.subset_biUnion_of_mem
+            (fun x => Finset.univ.filter (fun y => (x, y) ∉ H)) hx
+        have h2 := Finset.card_le_card h1
+        have h3 : Finset.univ.filter (fun y => (x, y) ∉ H) =
+            (Finset.univ.filter (fun y => (x, y) ∈ H))ᶜ := by
+          ext y; simp
+        rw [h3, Finset.card_compl, Fintype.card_fin] at h2
+        have h4 := hrow x
+        omega
+    · have hall : S.biUnion (fun x => Finset.univ.filter (fun y => (x, y) ∉ H)) =
+          Finset.univ := by
+        ext y
+        simp only [Finset.mem_biUnion, Finset.mem_filter, Finset.mem_univ, true_and, iff_true]
+        by_contra hcon
+        have hsub : S ⊆ Finset.univ.filter (fun x => (x, y) ∈ H) := by
+          intro x hx
+          rw [Finset.mem_filter]
+          refine ⟨Finset.mem_univ _, ?_⟩
+          by_contra hxy
+          exact hcon ⟨x, hx, hxy⟩
+        have h5 := Finset.card_le_card hsub
+        have h6 := hcol y
+        omega
+      rw [hall, Finset.card_univ, Fintype.card_fin]
+      have := Finset.card_le_univ S
+      simpa using this
+  refine ⟨Equiv.ofBijective g (Finite.injective_iff_bijective.mp hginj), fun x => ?_⟩
+  have := hg x
+  rw [Finset.mem_filter] at this
+  exact this.2
+
+/-- **The labelling property in the Sauer–Spencer range.** If `4 (m + 1) δ < 1`, then
+`LabellingProperty δ m` holds. So the hypothesis of `erdos_1035_of_labelling` is satisfiable
+for small densities; what is open is a density that does not depend on `m`. -/
+theorem labellingProperty_of_small (δ : ℝ) (m : ℕ) (h : 4 * ((m : ℝ) + 1) * δ < 1) :
+    LabellingProperty δ m := by
+  intro H hX hY
+  -- integer degree bound
+  obtain ⟨D, hDdef⟩ : ∃ D : ℕ, D = ⌊δ * 2 ^ m⌋₊ := ⟨_, rfl⟩
+  have hXD : ∀ x, (H.filter (fun p => p.1 = x)).card ≤ D := by
+    intro x; rw [hDdef]; exact Nat.le_floor (hX x)
+  have hYD : ∀ y, (H.filter (fun p => p.2 = y)).card ≤ D := by
+    intro y; rw [hDdef]; exact Nat.le_floor (hY y)
+  have hpos : (0 : ℝ) < 2 ^ m := by positivity
+  have hδ0 : 0 ≤ δ * 2 ^ m := le_trans (Nat.cast_nonneg _) (hX ⟨0, Nat.pos_of_ne_zero (by positivity)⟩)
+  have hDreal : (D : ℝ) ≤ δ * 2 ^ m := by rw [hDdef]; exact Nat.floor_le hδ0
+  have hkey : 4 * (m + 1) * D < 2 ^ m := by
+    have h1 : (4 * ((m : ℝ) + 1)) * (D : ℝ) ≤ (4 * ((m : ℝ) + 1)) * (δ * 2 ^ m) :=
+      mul_le_mul_of_nonneg_left hDreal (by positivity)
+    have h2 : (4 * ((m : ℝ) + 1) * δ) * 2 ^ m < 1 * 2 ^ m := mul_lt_mul_of_pos_right h hpos
+    have h3 : (4 * ((m : ℝ) + 1)) * (D : ℝ) < 2 ^ m := by nlinarith
+    exact_mod_cast h3
+  have hD2 : 2 * D ≤ 2 ^ m := by nlinarith [Nat.zero_le (m * D)]
+  -- a bijection `π` between the two sides that avoids `H`
+  obtain ⟨π, hπ⟩ := exists_equiv_avoiding H D hXD hYD hD2
+  -- the conflict graph on the first side
+  let Γ : SimpleGraph (Fin (2 ^ m)) :=
+    { Adj := fun x x' => x ≠ x' ∧ ((x, π x') ∈ H ∨ (x', π x) ∈ H)
+      symm := ⟨fun _ _ hxx => ⟨hxx.1.symm, hxx.2.symm⟩⟩
+      loopless := ⟨fun _ hxx => hxx.1 rfl⟩ }
+  have : DecidableRel Γ.Adj := fun x x' =>
+    inferInstanceAs (Decidable (x ≠ x' ∧ ((x, π x') ∈ H ∨ (x', π x) ∈ H)))
+  have hΓ : ∀ x, Γ.degree x ≤ 2 * D := by
+    intro x
+    have hsub : Γ.neighborFinset x ⊆
+        (Finset.univ.filter (fun x' => (x, π x') ∈ H)) ∪
+          (Finset.univ.filter (fun x' => (x', π x) ∈ H)) := by
+      intro x' hx'
+      rw [mem_neighborFinset] at hx'
+      obtain ⟨_, hx2⟩ := hx'
+      rw [Finset.mem_union, Finset.mem_filter, Finset.mem_filter]
+      rcases hx2 with hx2 | hx2
+      · exact Or.inl ⟨Finset.mem_univ _, hx2⟩
+      · exact Or.inr ⟨Finset.mem_univ _, hx2⟩
+    have h1 : (Finset.univ.filter (fun x' => (x, π x') ∈ H)).card ≤ D := by
+      refine le_trans ?_ (hXD x)
+      apply Finset.card_le_card_of_injOn (fun x' => (x, π x'))
+      · intro x' hx'
+        rw [Finset.mem_coe, Finset.mem_filter] at hx' ⊢
+        exact ⟨hx'.2, rfl⟩
+      · intro a _ b _ hab
+        exact π.injective (Prod.mk.inj hab).2
+    have h2 : (Finset.univ.filter (fun x' => (x', π x) ∈ H)).card ≤ D := by
+      refine le_trans ?_ (hYD (π x))
+      apply Finset.card_le_card_of_injOn (fun x' => (x', π x))
+      · intro x' hx'
+        rw [Finset.mem_coe, Finset.mem_filter] at hx' ⊢
+        exact ⟨hx'.2, rfl⟩
+      · intro a _ b _ hab
+        exact (Prod.mk.inj hab).1
+    have h3 := Finset.card_le_card hsub
+    have h4 := Finset.card_union_le (Finset.univ.filter (fun x' => (x, π x') ∈ H))
+      (Finset.univ.filter (fun x' => (x', π x) ∈ H))
+    have h5 : Γ.degree x = (Γ.neighborFinset x).card := rfl
+    omega
+  -- pack the cube with the conflict graph
+  have hcard : Fintype.card (Fin m → Bool) = Fintype.card (Fin (2 ^ m)) := by simp
+  have hN : 2 * m * (2 * D) < Fintype.card (Fin m → Bool) := by
+    rw [hcard, Fintype.card_fin]
+    nlinarith [Nat.zero_le D]
+  obtain ⟨σ, hσ⟩ := exists_packing (hypercube m) Γ (Fintype.equivOfCardEq hcard) m (2 * D)
+    (hypercube_degree_le m) hΓ hN
+  refine ⟨σ, fun a => π (σ a), σ.injective, π.injective.comp σ.injective, ?_⟩
+  intro a a' hd
+  by_cases haa : a = a'
+  · subst haa
+    exact hπ (σ a)
+  · have hne : ∃ i, a i ≠ a' i := Function.ne_iff.mp haa
+    obtain ⟨i, hi⟩ := hne
+    have hpos' : 0 < (Finset.univ.filter (fun i => a i ≠ a' i)).card :=
+      Finset.card_pos.mpr ⟨i, by simpa using hi⟩
+    have hadj : (hypercube m).Adj a a' := by
+      rw [hypercube_adj]
+      omega
+    have hnot := hσ a a' hadj
+    intro hmem
+    exact hnot ⟨σ.injective.ne haa, Or.inl hmem⟩
+
 end Erdos1035Attempt
 
 #print axioms Erdos1035Attempt.exists_packing
@@ -569,3 +933,6 @@ end Erdos1035Attempt
 #print axioms Erdos1035Attempt.erdos_1035_eventual_const_le
 #print axioms Erdos1035Attempt.erdos_1035_const_le
 #print axioms Erdos1035Attempt.threshold_three
+#print axioms Erdos1035Attempt.hypercube_isContained_of_labelling
+#print axioms Erdos1035Attempt.erdos_1035_of_labelling
+#print axioms Erdos1035Attempt.labellingProperty_of_small
